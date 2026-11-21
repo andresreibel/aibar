@@ -614,7 +614,7 @@ export async function loadFreshRenderCache(
     if (savedAtMs == null || !payload || !isRenderCacheCompatible(provider, payload)) {
         return null;
     }
-    const ttl = isErrorPayload(payload)
+    const ttl = isErrorPayload(payload) || payload.accessState == "stale"
         ? RENDER_CACHE_ERROR_TTL_MS
         : provider == CLAUDE_PROVIDER ? CLAUDE_RENDER_CACHE_TTL_MS : RENDER_CACHE_TTL_MS;
     if (now - savedAtMs < 0 || now - savedAtMs > ttl) {
@@ -2153,7 +2153,7 @@ async function renderAIBar(provider: Provider): Promise<BarPayload> {
             ];
             const accessState = classifyProviderAccess(CLAUDE_PROVIDER, evidence);
             if (accessState == "unavailable") {
-                const cached = await fallbackToCachedClaudePayload("Live fetch failed.");
+                const cached = await fallbackToCachedClaudePayload(claudeFailureDetail(err));
                 if (cached) {
                     return cached;
                 }
@@ -2201,6 +2201,20 @@ async function renderProviderPayload(provider: Provider): Promise<BarPayload> {
 
 export function currentUsageRows(payload: BarPayload): UsageRow[] {
     return (payload.usageRows ?? []).filter((row) => row.isCurrent === true);
+}
+
+export function claudeFailureDetail(error: unknown): string {
+    const message = error instanceof Error ? error.message : "";
+    const clean = message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/\s+/g, " ").trim().slice(0, 160);
+    return clean && clean != "Live fetch failed." ? `Live fetch failed. ${clean}` : "Live fetch failed.";
+}
+
+export function menuBarUsageRows(payload: BarPayload): UsageRow[] {
+    const current = currentUsageRows(payload);
+    if (current.length > 0) {
+        return current;
+    }
+    return payload.accessState == "stale" ? payload.usageRows ?? [] : [];
 }
 
 export function isCompactEligible(payload: BarPayload): boolean {
@@ -2339,10 +2353,11 @@ export function buildMenuBar(
 
     for (const provider of [CLAUDE_PROVIDER, CODEX_PROVIDER, GROK_PROVIDER]) {
         const entry = providers.find((candidate) => candidate.provider == provider);
-        if (!entry || !isCompactEligible(entry.payload)) {
+        const rows = entry ? menuBarUsageRows(entry.payload) : [];
+        if (!entry || rows.length == 0) {
             continue;
         }
-        const row = chosenUsageRow(provider, currentUsageRows(entry.payload), savedRows);
+        const row = chosenUsageRow(provider, rows, savedRows);
         if (!row) {
             continue;
         }

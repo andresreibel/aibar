@@ -154,8 +154,8 @@ import Testing
         {"providers":[{"provider":"claude","weeklyPace":8,"payload":{"text":"A 42%","tooltip":"Week 42%","accessState":"\(state)","usageRows":[{"label":"Weekly","percentage":42,"resetText":"2d","severity":"normal","isCurrent":\(state == "available"),"pacing":{"expectedPercentage":50}}]}}]}
         """.utf8)
         let aggregate = try JSONDecoder().decode(AIBarAggregatePayload.self, from: data)
-        #expect(aggregate.compactEntries.count == (state == "available" ? 1 : 0))
-        #expect(aggregate.menuBarText == (state == "available" ? "A +8%" : "AIBar"))
+        #expect(aggregate.compactEntries.count == (state == "unavailable" ? 0 : 1))
+        #expect(aggregate.menuBarText == (state == "unavailable" ? "AIBar" : "A +8%"))
     }
 }
 
@@ -167,9 +167,9 @@ import Testing
         AIBarMenuBarSegment(text: "O +40%", severity: .normal),
     ])
     let result = aggregate.replacingMenuBar(oldSummary)
-    #expect(result.menuBarText == "O +1%")
-    #expect(result.menuBar?.rows == ["codex:Weekly"])
-    #expect(result.selectingMenuBarRow(provider: .claude, label: "Weekly").menuBarText == "O +1%")
+    #expect(result.menuBarText == "A +8%  O +1%")
+    #expect(result.menuBar?.rows == ["claude:Weekly", "codex:Weekly"])
+    #expect(result.selectingMenuBarRow(provider: .claude, label: "Weekly").menuBarText == "A +8%  O +1%")
     #expect(AIBarAggregatePayload(providers: []).replacingMenuBar(oldSummary).menuBarText == "AIBar")
 }
 
@@ -197,6 +197,19 @@ import Testing
 
     #expect(payload.macOSDetail == "Provider: Codex (oauth)\n\nSession: 1%")
     #expect(payload.tooltip.hasPrefix("AIBar\n-----------"))
+}
+
+@Test func staleCachedUsageStaysOnTheCard() throws {
+    let stale = Data(#"{"text":"A","tooltip":"Stale · cached Anthropic usage\nLive fetch failed.","accessState":"stale","usageRows":[{"label":"Weekly","percentage":97,"resetText":"3d17h","severity":"critical","isCurrent":false},{"label":"Fable (% of weekly limit)","percentage":100,"resetText":"3d17h","severity":"normal","isCurrent":false}]}"#.utf8)
+    let stalePayload = try JSONDecoder().decode(AIBarPayload.self, from: stale)
+    #expect(stalePayload.currentUsageRows.isEmpty)
+    #expect(stalePayload.showsCachedUsageReading)
+    #expect(stalePayload.displayUsageRows.map(\.label) == ["Weekly", "Fable (% of weekly limit)"])
+
+    let mixed = Data(#"{"text":"A","tooltip":"","accessState":"available","usageRows":[{"label":"Session","percentage":12,"resetText":"2h","severity":"normal","isCurrent":true},{"label":"Weekly","percentage":17,"resetText":"2d","severity":"normal","isCurrent":false}]}"#.utf8)
+    let mixedPayload = try JSONDecoder().decode(AIBarPayload.self, from: mixed)
+    #expect(!mixedPayload.showsCachedUsageReading)
+    #expect(mixedPayload.displayUsageRows.map(\.label) == ["Session"])
 }
 
 @Test func keepsWeeklyUsageInMacOSDetail() {

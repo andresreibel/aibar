@@ -613,7 +613,7 @@ describe("compact provider output", () => {
 });
 
 describe("current usage only", () => {
-    test("hides stale counters and restores them after a successful fetch", async () => {
+    test("keeps a stale reading on the menu bar and drops it when access is gone", async () => {
         for (const accessState of ["available", "stale", "available"] as const) {
             const result = await renderAllProviders(async () => ({
                 text: "A 42%",
@@ -623,7 +623,7 @@ describe("current usage only", () => {
                     pacing: { expectedPercentage: 50 } }],
             }));
             expect(result.providers[0]?.weeklyPace).toBe(accessState == "available" ? 8 : null);
-            expect(result.menuBar?.text).toBe(accessState == "available" ? "A +8%  O +8%  S +8%" : "AIBar");
+            expect(result.menuBar?.text).toBe(accessState == "unavailable" ? "AIBar" : "A +8%  O +8%  S +8%");
             expect(menuBarOutputPayload(result).accessState).toBe(accessState == "available" ? "available" : "unavailable");
         }
     });
@@ -639,6 +639,11 @@ describe("current usage only", () => {
                 expect(await loadFreshRenderCache("claude", cachePath, now))
                     .toEqual(age >= 0 && age <= 900_000 ? payload : null);
             }
+            const stale = { ...payload, accessState: "stale" };
+            await writeFile(cachePath, JSON.stringify({ savedAtMs: now - 29_000, payload: stale }));
+            expect(await loadFreshRenderCache("claude", cachePath, now)).toEqual(stale);
+            await writeFile(cachePath, JSON.stringify({ savedAtMs: now - 30_001, payload: stale }));
+            expect(await loadFreshRenderCache("claude", cachePath, now)).toBeNull();
             await writeFile(cachePath, JSON.stringify({ savedAtMs: now - 300_001, payload }));
             expect(await loadFreshRenderCache("grok", cachePath, now)).toBeNull();
         } finally {

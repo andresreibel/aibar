@@ -191,6 +191,14 @@ public struct AIBarPayload: Decodable, Equatable, Sendable {
         usageRows.filter { $0.isCurrent == true }
     }
 
+    public var displayUsageRows: [AIBarUsageRow] {
+        currentUsageRows.isEmpty ? usageRows : currentUsageRows
+    }
+
+    public var showsCachedUsageReading: Bool {
+        currentUsageRows.isEmpty && !usageRows.isEmpty
+    }
+
     public var staleUsageLabels: [String] {
         usageRows.filter { $0.isCurrent != true }.map(\.label)
     }
@@ -281,7 +289,7 @@ public struct AIBarProviderPayload: Decodable, Equatable, Sendable {
     public let payload: AIBarPayload
 
     public var isCompactEligible: Bool {
-        !payload.currentUsageRows.isEmpty
+        !payload.currentUsageRows.isEmpty || (payload.accessState == .stale && payload.showsCachedUsageReading)
     }
 
     public var paceText: String {
@@ -341,7 +349,9 @@ public struct AIBarAggregatePayload: Decodable, Equatable, Sendable {
         var rows: [String] = []
         for provider in AIBarProvider.dashboardOrder {
             guard let entry = payload(for: provider), entry.isCompactEligible else { continue }
-            let usageRows = entry.payload.currentUsageRows
+            let usageRows = entry.payload.currentUsageRows.isEmpty
+                ? entry.payload.displayUsageRows
+                : entry.payload.currentUsageRows
             guard let row = chosenUsageRow(provider, usageRows, savedKey: chosen[provider]) else { continue }
             let paceText: String
             if let expected = row.pacing?.expectedPercentage {
